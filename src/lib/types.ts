@@ -21,9 +21,10 @@ export type CategoryLite = Pick<Category, "id" | "name" | "slug">;
 export type ProductCard = Pick<
   Product,
   | "id" | "name" | "slug" | "sku" | "price" | "original_price" | "offer_label" | "metal" | "purity"
-  | "stone" | "diamond_type" | "is_new" | "best_seller" | "featured" | "stock_status" | "status" | "discount_pct"
+  | "stone" | "diamond_type" | "is_new" | "best_seller" | "featured" | "stock_status" | "status"
   | "diamond_carat" | "diamond_shape"
 > & {
+  discount_pct?: number;
   images: Pick<ProductImage, "id" | "url" | "alt" | "sort_order">[];
   category: CategoryLite | null;
   subcategory: CategoryLite | null;
