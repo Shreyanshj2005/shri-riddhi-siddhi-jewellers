@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X, Mail, User, Phone, Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { sendLoginOtp, verifyLoginOtp } from "@/lib/auth.functions";
+import { setStoredSession } from "@/lib/auth-session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,21 +49,18 @@ export function CustomerAuthPopup({
     setLoading(true);
 
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-        options: {
-          emailRedirectTo: window.location.origin,
+      await sendLoginOtp({
+        data: {
+          email: email.trim(),
+          full_name: name.trim(),
+          phone: phone.trim(),
         },
       });
-
-      if (error) throw error;
 
       setStep("otp");
       toast.success("OTP sent to your email");
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Unable to send OTP"
-      );
+      toast.error(error instanceof Error ? error.message : "Unable to send OTP");
     } finally {
       setLoading(false);
     }
@@ -79,17 +77,16 @@ export function CustomerAuthPopup({
     setLoading(true);
 
     try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: otp.trim(),
-        type: "email",
+      const session = await verifyLoginOtp({
+        data: {
+          email: email.trim(),
+          code: otp.trim(),
+          full_name: name.trim(),
+          phone: phone.trim(),
+        },
       });
 
-      if (error) throw error;
-
-      if (!data.user) {
-        throw new Error("Unable to create customer session");
-      }
+      setStoredSession(session);
 
       await upsertCustomerProfile({
         data: {
@@ -100,7 +97,6 @@ export function CustomerAuthPopup({
       });
 
       localStorage.removeItem("srsj_login_popup_skipped");
-
       toast.success("Welcome to Shri Riddhi Siddhi Jewellers");
 
       onSuccess?.();
@@ -109,9 +105,7 @@ export function CustomerAuthPopup({
       setStep("details");
       setOtp("");
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Invalid OTP"
-      );
+      toast.error(error instanceof Error ? error.message : "Invalid OTP");
     } finally {
       setLoading(false);
     }
@@ -119,7 +113,6 @@ export function CustomerAuthPopup({
 
   function closePopup() {
     if (loading) return;
-
     setStep("details");
     setOtp("");
     onClose();
@@ -143,9 +136,7 @@ export function CustomerAuthPopup({
           </p>
 
           <h2 className="mt-2 font-display text-2xl">
-            {step === "details"
-              ? "Welcome to our showroom"
-              : "Verify your email"}
+            {step === "details" ? "Welcome to our showroom" : "Verify your email"}
           </h2>
 
           <p className="mt-2 text-sm text-muted-foreground">
@@ -159,10 +150,8 @@ export function CustomerAuthPopup({
           <form onSubmit={sendOtp} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="customer-name">Full Name</Label>
-
               <div className="relative">
                 <User className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-
                 <Input
                   id="customer-name"
                   placeholder="Your name"
@@ -175,10 +164,8 @@ export function CustomerAuthPopup({
 
             <div className="space-y-2">
               <Label htmlFor="customer-phone">Mobile Number</Label>
-
               <div className="relative">
                 <Phone className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-
                 <Input
                   id="customer-phone"
                   type="tel"
@@ -192,10 +179,8 @@ export function CustomerAuthPopup({
 
             <div className="space-y-2">
               <Label htmlFor="customer-email">Email Address</Label>
-
               <div className="relative">
                 <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-
                 <Input
                   id="customer-email"
                   type="email"
@@ -207,15 +192,8 @@ export function CustomerAuthPopup({
               </div>
             </div>
 
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={loading}
-            >
-              {loading && (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              )}
-
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {loading ? "Sending OTP..." : "Continue"}
             </Button>
           </form>
@@ -223,29 +201,19 @@ export function CustomerAuthPopup({
           <form onSubmit={verifyOtp} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="customer-otp">Email OTP</Label>
-
               <Input
                 id="customer-otp"
                 inputMode="numeric"
                 maxLength={6}
                 placeholder="Enter OTP"
                 value={otp}
-                onChange={(e) =>
-                  setOtp(e.target.value.replace(/\D/g, ""))
-                }
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
                 className="text-center text-lg tracking-[0.4em]"
               />
             </div>
 
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={loading}
-            >
-              {loading && (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              )}
-
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {loading ? "Verifying..." : "Verify & Continue"}
             </Button>
 

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { queryOptions } from "@tanstack/react-query";
 import { catalogSearchSchema, type CatalogSearch } from "./filters";
@@ -5,21 +6,82 @@ import {
   fetchCategories,
   fetchCollectionProducts,
   fetchCollections,
+  fetchCurrentRates,
   fetchDiamondProducts,
   fetchFlagged,
   fetchProductBySlug,
   fetchRelated,
   fetchSettings,
-  publicClient,
+  hydrateProductCards,
   queryCatalog,
-  sortImages,
 } from "./catalog.server";
-import type { ProductCard } from "./types";
+import { dbExecute, dbQuery, parseJson, placeholders, toBool, toIsoString, toNullableDateString, toNullableIso, toNullableNum, toNum } from "./db.server";
+import { sendEnquiryNotificationEmail } from "./mailer.server";
+import type { HomepageSection, Json, Offer, ProductCard, Rate, Review } from "./types";
+
+function mapRate(row: Record<string, unknown>): Rate {
+  return {
+    key: String(row.key),
+    label: String(row.label),
+    unit: String(row.unit ?? "per gram"),
+    current_rate: toNullableNum(row.current_rate),
+    previous_rate: toNullableNum(row.previous_rate),
+    notes: (row.notes as string | null) ?? null,
+    sort_order: toNum(row.sort_order, 0),
+    source: (row.source as string | null) ?? null,
+    source_updated_at: toNullableIso(row.source_updated_at),
+    updated_by: (row.updated_by as string | null) ?? null,
+    updated_at: toIsoString(row.updated_at),
+  };
+}
+
+function mapReview(row: Record<string, unknown>): Review {
+  return {
+    id: String(row.id),
+    customer_name: String(row.customer_name),
+    rating: toNum(row.rating, 5),
+    review_text: String(row.review_text),
+    source: (row.source as string | null) ?? "Google",
+    review_date: toNullableDateString(row.review_date),
+    is_visible: toBool(row.is_visible),
+    is_featured: toBool(row.is_featured),
+    sort_order: toNum(row.sort_order, 0),
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
+
+function mapOffer(row: Record<string, unknown>): Offer {
+  return {
+    id: String(row.id),
+    title: String(row.title),
+    description: (row.description as string | null) ?? null,
+    badge: (row.badge as string | null) ?? null,
+    image_url: (row.image_url as string | null) ?? null,
+    link: (row.link as string | null) ?? null,
+    is_active: toBool(row.is_active),
+    starts_at: toNullableIso(row.starts_at),
+    ends_at: toNullableIso(row.ends_at),
+    sort_order: toNum(row.sort_order, 0),
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
+
+function mapSection(row: Record<string, unknown>): HomepageSection {
+  return {
+    key: String(row.key),
+    title: String(row.title),
+    subtitle: (row.subtitle as string | null) ?? null,
+    is_visible: toBool(row.is_visible),
+    sort_order: toNum(row.sort_order, 0),
+    config: parseJson<Json>(row.config, {}),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
 
 export const getCatalog = createServerFn({ method: "GET" })
-  .inputValidator((input: unknown) =>
-    catalogSearchSchema.parse(input ?? {})
-  )
+  .inputValidator((input: unknown) => catalogSearchSchema.parse(input ?? {}))
   .handler(async ({ data }) => queryCatalog(data));
 
 export const getProduct = createServerFn({ method: "GET" })
@@ -35,212 +97,141 @@ export const getProduct = createServerFn({ method: "GET" })
     }
 
     const related = await fetchRelated(product);
-
-    return {
-      product,
-      related,
-    };
+    return { product, related };
   });
 
-export const getSiteChrome = createServerFn({ method: "GET" }).handler(
-  async () => {
-    const [settings, categories, collections] = await Promise.all([
-      fetchSettings(),
-      fetchCategories(),
-      fetchCollections(),
-    ]);
+export const getSiteChrome = createServerFn({ method: "GET" }).handler(async () => {
+  const [settings, categories, collections] = await Promise.all([
+    fetchSettings(),
+    fetchCategories(),
+    fetchCollections(),
+  ]);
 
-    return {
-      settings,
-      categories,
-      collections,
-    };
+  return {
+    settings,
+    categories,
+    collections,
+  };
+});
+
+export const getHomeData = createServerFn({ method: "GET" }).handler(async () => {
+  const rateMap = await fetchCurrentRates();
+
+  const [
+    sectionRows,
+    rateRows,
+    reviewRows,
+    offerRows,
+    diamondFav,
+    solitaire,
+    bestDiamonds,
+    gold,
+    gemRows,
+    gifts,
+    newArrivals,
+    categories,
+    collections,
+  ] = await Promise.all([
+    dbQuery<Record<string, unknown>>("SELECT * FROM homepage_sections ORDER BY sort_order ASC").catch(() => []),
+    dbQuery<Record<string, unknown>>("SELECT * FROM rates ORDER BY sort_order ASC").catch(() => []),
+    dbQuery<Record<string, unknown>>(
+      "SELECT * FROM reviews WHERE is_visible = 1 ORDER BY is_featured DESC, sort_order ASC LIMIT 6",
+    ).catch(() => []),
+    dbQuery<Record<string, unknown>>(
+      "SELECT * FROM offers WHERE is_active = 1 ORDER BY sort_order ASC",
+    ).catch(() => []),
+    fetchCollectionProducts("diamond-favourites", 8),
+    fetchCollectionProducts("solitaire-collection", 4),
+    fetchDiamondProducts(8),
+    fetchCollectionProducts("best-sellers", 8).then(async (items) => {
+      const goldOnly = items.filter((i) => i.metal === "Gold" && !i.diamond_type);
+      if (goldOnly.length >= 4) return goldOnly.slice(0, 4);
+
+      const rows = await dbQuery<Record<string, unknown>>(
+        `SELECT * FROM products
+         WHERE status = 'published' AND deleted_at IS NULL
+           AND diamond_type IS NULL AND metal = 'Gold'
+         ORDER BY popularity DESC
+         LIMIT 4`,
+      ).catch(() => []);
+      return hydrateProductCards(rows, rateMap);
+    }),
+    dbQuery<Record<string, unknown>>(
+      `SELECT * FROM products
+       WHERE status = 'published' AND deleted_at IS NULL
+         AND stone IN ('Ruby', 'Emerald', 'Sapphire', 'Pearl', 'Gemstone', 'Diamond + Gemstone')
+       ORDER BY popularity DESC
+       LIMIT 4`,
+    ).catch(() => []),
+    fetchCollectionProducts("gift-collection", 4),
+    fetchFlagged("is_new", 8),
+    fetchCategories(),
+    fetchCollections(),
+  ]);
+
+  const gems = await hydrateProductCards(gemRows, rateMap);
+
+  return {
+    sections: sectionRows.map(mapSection),
+    rates: rateRows.map(mapRate),
+    reviews: reviewRows.map(mapReview),
+    offers: offerRows.map(mapOffer),
+    diamondFav,
+    solitaire,
+    bestDiamonds,
+    gold,
+    gems,
+    gifts,
+    newArrivals,
+    categories,
+    collections,
+  };
+});
+
+export const getRates = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const rows = await dbQuery<Record<string, unknown>>("SELECT * FROM rates ORDER BY sort_order ASC");
+    return rows.map(mapRate);
+  } catch (err) {
+    console.error("Rates query failed:", err);
+    return [];
   }
-);
+});
 
-export const getHomeData = createServerFn({ method: "GET" }).handler(
-  async () => {
-    const sb = publicClient();
-
-    const [
-      sections,
-      rates,
-      reviews,
-      offers,
-      diamondFav,
-      solitaire,
-      bestDiamonds,
-      gold,
-      gems,
-      gifts,
-      newArrivals,
-      categories,
-      collections,
-    ] = await Promise.all([
-      sb
-        .from("homepage_sections")
-        .select("*")
-        .order("sort_order")
-        .then((r) => r.data ?? []),
-
-      sb
-        .from("rates")
-        .select("*")
-        .order("sort_order")
-        .then((r) => r.data ?? []),
-
-      sb
-        .from("reviews")
-        .select("*")
-        .eq("is_visible", true)
-        .order("is_featured", { ascending: false })
-        .order("sort_order")
-        .limit(6)
-        .then((r) => r.data ?? []),
-
-      sb
-        .from("offers")
-        .select("*")
-        .eq("is_active", true)
-        .order("sort_order")
-        .then((r) => r.data ?? []),
-
-      fetchCollectionProducts("diamond-favourites", 8),
-
-      fetchCollectionProducts("solitaire-collection", 4),
-
-      fetchDiamondProducts(8),
-
-      fetchCollectionProducts("best-sellers", 8).then(async (items) => {
-        const goldOnly = items.filter(
-          (i) => i.metal === "Gold" && !i.diamond_type
-        );
-
-        if (goldOnly.length >= 4) {
-          return goldOnly.slice(0, 4);
-        }
-
-        const { data, error } = await sb
-          .from("products")
-          .select(
-            "id,name,slug,sku,price,original_price,offer_label,metal,purity,stone,diamond_type,is_new,best_seller,featured,stock_status,status,diamond_carat,diamond_shape,images:product_images(id,url,alt,sort_order),category:categories!products_category_id_fkey(id,name,slug),subcategory:categories!products_subcategory_id_fkey(id,name,slug)"
-          )
-          .eq("status", "published")
-          .is("deleted_at", null)
-          .is("diamond_type", null)
-          .eq("metal", "Gold")
-          .order("popularity", { ascending: false })
-          .limit(4);
-
-        if (error) {
-          console.error("Gold products query failed:", error.message);
-          return [];
-        }
-
-        return ((data ?? []) as unknown as ProductCard[]).map(sortImages);
-      }),
-
-      sb
-        .from("products")
-        .select(
-          "id,name,slug,sku,price,original_price,offer_label,metal,purity,stone,diamond_type,is_new,best_seller,featured,stock_status,status,diamond_carat,diamond_shape,images:product_images(id,url,alt,sort_order),category:categories!products_category_id_fkey(id,name,slug),subcategory:categories!products_subcategory_id_fkey(id,name,slug)"
-        )
-        .eq("status", "published")
-        .is("deleted_at", null)
-        .in("stone", [
-          "Ruby",
-          "Emerald",
-          "Sapphire",
-          "Pearl",
-          "Gemstone",
-          "Diamond + Gemstone",
-        ])
-        .order("popularity", { ascending: false })
-        .limit(4)
-        .then((r) =>
-          ((r.data ?? []) as unknown as ProductCard[]).map(sortImages)
-        ),
-
-      fetchCollectionProducts("gift-collection", 4),
-
-      fetchFlagged("is_new", 8),
-
-      fetchCategories(),
-
-      fetchCollections(),
-    ]);
-
-    return {
-      sections,
-      rates,
-      reviews,
-      offers,
-      diamondFav,
-      solitaire,
-      bestDiamonds,
-      gold,
-      gems,
-      gifts,
-      newArrivals,
-      categories,
-      collections,
-    };
+export const getReviews = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const rows = await dbQuery<Record<string, unknown>>(
+      "SELECT * FROM reviews WHERE is_visible = 1 ORDER BY is_featured DESC, sort_order ASC",
+    );
+    return rows.map(mapReview);
+  } catch (err) {
+    console.error("Reviews query failed:", err);
+    return [];
   }
-);
-
-export const getRates = createServerFn({ method: "GET" }).handler(
-  async () => {
-    const { data, error } = await publicClient()
-      .from("rates")
-      .select("*")
-      .order("sort_order");
-
-    if (error) {
-      console.error("Rates query failed:", error.message);
-      return [];
-    }
-
-    return data ?? [];
-  }
-);
-
-export const getReviews = createServerFn({ method: "GET" }).handler(
-  async () => {
-    const { data } = await publicClient()
-      .from("reviews")
-      .select("*")
-      .eq("is_visible", true)
-      .order("is_featured", { ascending: false })
-      .order("sort_order");
-
-    return data ?? [];
-  }
-);
+});
 
 export const getWishlistProducts = createServerFn({ method: "POST" })
   .inputValidator((input: { ids: string[] }) => ({
     ids: (input.ids ?? []).slice(0, 100),
   }))
   .handler(async ({ data }) => {
-    if (!data.ids.length) {
+    if (!data.ids.length) return [] as ProductCard[];
+
+    try {
+      const [rows, rates] = await Promise.all([
+        dbQuery<Record<string, unknown>>(
+          `SELECT * FROM products
+           WHERE id IN (${placeholders(data.ids.length)})
+             AND status = 'published' AND deleted_at IS NULL`,
+          data.ids,
+        ),
+        fetchCurrentRates(),
+      ]);
+      return hydrateProductCards(rows, rates);
+    } catch (err) {
+      console.error("Wishlist products query failed:", err);
       return [] as ProductCard[];
     }
-
-    const { data: rows, error } = await publicClient()
-      .from("products")
-      .select(
-        "id,name,slug,sku,price,original_price,offer_label,metal,purity,stone,diamond_type,is_new,best_seller,featured,stock_status,status,diamond_carat,diamond_shape,images:product_images(id,url,alt,sort_order),category:categories!products_category_id_fkey(id,name,slug),subcategory:categories!products_subcategory_id_fkey(id,name,slug)"
-      )
-      .in("id", data.ids)
-      .eq("status", "published")
-      .is("deleted_at", null);
-
-    if (error) {
-      console.error("Wishlist products query failed:", error.message);
-      return [] as ProductCard[];
-    }
-
-    return ((rows ?? []) as unknown as ProductCard[]).map(sortImages);
   });
 
 export const searchQuick = createServerFn({ method: "GET" })
@@ -248,15 +239,8 @@ export const searchQuick = createServerFn({ method: "GET" })
     q: (input.q ?? "").slice(0, 80),
   }))
   .handler(async ({ data }) => {
-    if (data.q.trim().length < 2) {
-      return [] as ProductCard[];
-    }
-
-    const r = await queryCatalog({
-      q: data.q,
-      page: 1,
-    });
-
+    if (data.q.trim().length < 2) return [] as ProductCard[];
+    const r = await queryCatalog({ q: data.q, page: 1 });
     return r.items.slice(0, 8);
   });
 
@@ -280,20 +264,28 @@ export const submitEnquiry = createServerFn({ method: "POST" })
         phone: input.phone.slice(0, 30),
         message: input.message?.slice(0, 2000) ?? null,
       };
-    }
+    },
   )
   .handler(async ({ data }) => {
-    const { error } = await publicClient()
-      .from("enquiries")
-      .insert(data);
-
-    if (error) {
-      throw new Error("Could not submit enquiry");
-    }
-
-    return {
-      ok: true,
-    };
+    await dbExecute(
+      `INSERT INTO enquiries (id, product_id, product_name, customer_name, phone, message, channel, status, cart_items)
+       VALUES (?, ?, ?, ?, ?, ?, 'website', 'new', '[]')`,
+      [
+        crypto.randomUUID(),
+        data.product_id,
+        data.product_name,
+        data.customer_name,
+        data.phone,
+        data.message,
+      ],
+    );
+    void sendEnquiryNotificationEmail({
+      customer_name: data.customer_name,
+      phone: data.phone,
+      product_name: data.product_name,
+      message: data.message,
+    });
+    return { ok: true };
   });
 
 /* ---------- Query options ---------- */

@@ -343,7 +343,7 @@ function ProductsPage() {
               </thead>
 
               <tbody className="divide-y divide-border">
-                {data.items.map((product) => {
+                {(data?.items ?? []).map((product) => {
                   const firstImage = [...(product.images ?? [])].sort(
                     (a, b) =>
                       Number(a.sort_order ?? 0) -
@@ -1237,8 +1237,7 @@ function ProductForm({
                 </p>
 
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Run the category seed SQL in
-                  Supabase, then click Try Again.
+                  Run the MySQL schema & migration script, then click Try Again.
                 </p>
               </div>
             )}

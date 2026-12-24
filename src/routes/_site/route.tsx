@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { FloatingWhatsApp } from "@/components/site/FloatingWhatsApp";
 import { CartProvider } from "@/context/CartContext";
-import { supabase } from "@/integrations/supabase/client";
+import { getStoredSession } from "@/lib/auth-session";
 import { CustomerAuthPopup } from "@/components/customer/CustomerAuthPopup";
 
 export const Route = createFileRoute("/_site")({
@@ -16,35 +16,20 @@ function SiteLayout() {
   const [showLogin, setShowLogin] = useState(false);
 
   useEffect(() => {
-    let mounted = true;
+    // The customer popup is intended for the homepage.
+    if (location.pathname !== "/") {
+      setShowLogin(false);
+      return;
+    }
 
-    const checkCustomerLogin = async () => {
-      // The customer popup is intended for the homepage.
-      if (location.pathname !== "/") {
-        setShowLogin(false);
-        return;
-      }
+    const session = getStoredSession();
+    if (session) {
+      setShowLogin(false);
+      return;
+    }
 
-      const { data } = await supabase.auth.getSession();
-
-      if (!mounted) return;
-
-      // Already logged in: do not show the popup.
-      if (data.session) {
-        setShowLogin(false);
-        return;
-      }
-
-      // Ignore the old localStorage flag so the popup can appear again.
-      localStorage.removeItem("srsj_login_popup_skipped");
-      setShowLogin(true);
-    };
-
-    void checkCustomerLogin();
-
-    return () => {
-      mounted = false;
-    };
+    localStorage.removeItem("srsj_login_popup_skipped");
+    setShowLogin(true);
   }, [location.pathname]);
 
   const closeLogin = () => {

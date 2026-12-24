@@ -39,7 +39,7 @@ export const requireSupabaseAuth = createMiddleware({
     );
   }
 
-  const token = match[1].trim();
+  const token = match[1]?.trim() ?? "";
 
   console.log(
     "[AUTH] Token:",

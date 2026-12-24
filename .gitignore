@@ -34,3 +34,6 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# Local uploaded/migrated media storage
+storage/media/

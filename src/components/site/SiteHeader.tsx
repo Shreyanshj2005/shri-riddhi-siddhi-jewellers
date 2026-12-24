@@ -47,7 +47,7 @@ import { cn } from "@/lib/utils";
 import { useCart } from "@/context/CartContext";
 import { CartDrawer } from "@/components/cart/CartDrawer";
 
-import { supabase } from "@/integrations/supabase/client";
+import { getStoredSession, subscribeAuth } from "@/lib/auth-session";
 import { CustomerAuthPopup } from "@/components/customer/CustomerAuthPopup";
 
 export function SiteHeader() {
@@ -145,37 +145,11 @@ export function SiteHeader() {
    * Check customer login session
    */
   useEffect(() => {
-    let mounted = true;
+    setCustomerLoggedIn(Boolean(getStoredSession()));
 
-    const checkCustomerSession = async () => {
-      const { data: sessionData } =
-        await supabase.auth.getSession();
-
-      if (!mounted) return;
-
-      setCustomerLoggedIn(
-        Boolean(sessionData.session)
-      );
-    };
-
-    void checkCustomerSession();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        if (!mounted) return;
-
-        setCustomerLoggedIn(
-          Boolean(session)
-        );
-      }
-    );
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
+    return subscribeAuth((session) => {
+      setCustomerLoggedIn(Boolean(session));
+    });
   }, []);
 
   const wa = whatsappLink(
@@ -248,11 +222,11 @@ export function SiteHeader() {
               className="flex flex-col items-center lg:items-start"
               aria-label={SITE_NAME}
             >
-              <span className="font-serif text-[1.15rem] sm:text-2xl leading-none tracking-[0.12em] uppercase">
+              <span className="font-serif text-[1.28rem] sm:text-[1.65rem] lg:text-[1.85rem] font-semibold leading-none tracking-[0.13em] uppercase">
                 Shri Riddhi Siddhi
               </span>
 
-              <span className="mt-1 text-[0.58rem] tracking-[0.5em] uppercase text-gold">
+              <span className="mt-1 text-[0.64rem] sm:text-[0.7rem] tracking-[0.5em] uppercase text-gold">
                 Jewellers
               </span>
             </Link>

@@ -429,7 +429,7 @@ function ProductView({
 
   const whatsappMessage =
     encodeURIComponent(
-      `Hello, I am interested in ${p.name}.\n\nI would like a video consultation with a jeweller.\n\nProduct link: ${window.location.href}`,
+      `Hello, I am interested in ${p.name}.\n\nI would like a video consultation with a jeweller.\n\nProduct link: ${typeof window !== "undefined" ? window.location.href : `https://shririddhisiddhijewellers.in/products/${p.slug}`}`,
     );
 
   // =========================================================
@@ -843,7 +843,7 @@ function ProductView({
 
                   <div className="mt-5 grid grid-cols-4 gap-3 sm:grid-cols-5 md:grid-cols-6">
                     {ringSizes.map(
-                      (size) => {
+                      (size: string) => {
                         const isSelected =
                           selectedRingSize ===
                           size;
@@ -1398,7 +1398,7 @@ function ProductView({
 
               <a
                 href={`https://wa.me/919653069612?text=${encodeURIComponent(
-                  `Hello, I want to book a video consultation for ${p.name}. Product link: ${window.location.href}`,
+                  `Hello, I want to book a video consultation for ${p.name}. Product link: ${typeof window !== "undefined" ? window.location.href : `https://shririddhisiddhijewellers.in/products/${p.slug}`}`,
                 )}`}
                 target="_blank"
                 rel="noreferrer"

@@ -8,7 +8,10 @@ import {
   createCustomerEnquiry,
 } from "@/lib/admin.functions";
 import { verifyCustomerPayment } from "@/lib/customer.functions";
-import { supabase } from "@/integrations/supabase/client";
+import { submitEnquiry } from "@/lib/catalog.functions";
+import { getStoredSession } from "@/lib/auth-session";
+import { CustomerAuthPopup } from "@/components/customer/CustomerAuthPopup";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_site/checkout")({
   component: CheckoutPage,
@@ -95,6 +98,7 @@ function CheckoutPage() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
 
   // -----------------------------------------
   // Coupon states
@@ -212,6 +216,30 @@ function CheckoutPage() {
     setLoading(true);
 
     try {
+      const session = getStoredSession();
+      if (!session?.user) {
+        const itemSummary = items
+          .map(
+            (item) =>
+              `${item.product.name} x${item.quantity} (₹${Number(item.product.price).toLocaleString("en-IN")})`,
+          )
+          .join(", ");
+        await submitEnquiry({
+          data: {
+            customer_name: form.name.trim(),
+            phone: form.phone.trim(),
+            product_id: items[0]?.product.id,
+            product_name: items[0]?.product.name ?? "Cart Enquiry",
+            message: `Cart Enquiry: ${itemSummary}${form.email ? ` | Email: ${form.email}` : ""}${form.address ? ` | Address: ${form.address}, ${form.city}, ${form.state} ${form.pincode}` : ""}`,
+          },
+        });
+        toast.success(
+          "Thank you! Your enquiry has been sent to Shri Riddhi Siddhi Jewellers.",
+        );
+        clearCart();
+        return;
+      }
+
       const result =
         await createCustomerEnquiry({
           data: {
@@ -341,15 +369,12 @@ function CheckoutPage() {
     // Get logged-in customer
     // -----------------------------------------
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const session = getStoredSession();
+    const user = session?.user;
 
     if (!user) {
-      alert(
-        "Please login or create an account before placing your order.",
-      );
-
+      toast.info("Please login with your email OTP to complete payment.");
+      setAuthOpen(true);
       return;
     }
 
@@ -366,7 +391,7 @@ function CheckoutPage() {
        * Do NOT send customer_id from the client.
        *
        * The server gets the authenticated user ID
-       * from requireSupabaseAuth -> context.userId.
+       * from requireAuth -> context.userId.
        */
 
       const result =
@@ -1225,6 +1250,14 @@ function CheckoutPage() {
           </aside>
         </div>
       </section>
+
+      <CustomerAuthPopup
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onSuccess={() => {
+          toast.success("Logged in! Click Pay Now to complete your order.");
+        }}
+      />
     </main>
   );
 }

@@ -200,10 +200,11 @@ function HeroPage() {
         return current;
       }
 
-      [next[index], next[target]] = [
-        next[target],
-        next[index],
-      ];
+      const a = next[index];
+      const b = next[target];
+      if (!a || !b) return current;
+      next[index] = b;
+      next[target] = a;
 
       return next;
     });

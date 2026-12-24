@@ -67,6 +67,8 @@
   --animate-fade-in: fade-in 1.2s ease both;
   --animate-ken-burns: ken-burns 24s ease-in-out infinite alternate;
   --animate-shimmer: shimmer 2.4s linear infinite;
+  --animate-gold-pulse: gold-pulse 3s ease-in-out infinite;
+  --animate-progress-line: progress-line 9s linear both;
 
   @keyframes fade-up {
     from { opacity: 0; transform: translateY(18px); }
@@ -83,6 +85,14 @@
   @keyframes shimmer {
     from { background-position: -200% 0; }
     to { background-position: 200% 0; }
+  }
+  @keyframes gold-pulse {
+    0%, 100% { opacity: 0.7; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.18); }
+  }
+  @keyframes progress-line {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
   }
 }
 

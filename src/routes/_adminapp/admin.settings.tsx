@@ -3,7 +3,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
-import { supabase } from "@/integrations/supabase/client";
+import {
+  changePassword,
+  confirmEmailChangeOtp,
+  getCurrentUser,
+  requestEmailChangeOtp,
+  requestPasswordResetOtp,
+  resetPasswordWithOtp,
+} from "@/lib/auth.functions";
+import { getStoredSession, setStoredSession } from "@/lib/auth-session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -24,8 +32,10 @@ function AdminSettingsPage() {
   const [email, setEmail] = useState("");
   const [loadingUser, setLoadingUser] = useState(true);
 
-  // Change email
+  // Change email (OTP flow)
   const [newEmail, setNewEmail] = useState("");
+  const [emailOtp, setEmailOtp] = useState("");
+  const [emailStep, setEmailStep] = useState<"input" | "otp">("input");
   const [emailLoading, setEmailLoading] = useState(false);
 
   // Change password
@@ -34,355 +44,185 @@ function AdminSettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordLoading, setPasswordLoading] = useState(false);
 
-  // Forgot password
+  // Forgot / Reset password (OTP flow)
   const [forgotEmail, setForgotEmail] = useState("");
+  const [resetOtp, setResetOtp] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetConfirmPassword, setResetConfirmPassword] = useState("");
+  const [resetStep, setResetStep] = useState<"email" | "verify">("email");
   const [forgotLoading, setForgotLoading] = useState(false);
 
-  // Password recovery mode
-  const [recoveryMode, setRecoveryMode] = useState(false);
-  const [recoveryPassword, setRecoveryPassword] = useState("");
-  const [recoveryConfirmPassword, setRecoveryConfirmPassword] =
-    useState("");
-  const [recoveryLoading, setRecoveryLoading] = useState(false);
-
-  // Load current logged-in user
   useEffect(() => {
     let mounted = true;
 
     async function loadUser() {
-      const { data, error } = await supabase.auth.getUser();
-
-      if (!mounted) return;
-
-      if (error) {
-        toast.error(error.message);
-        setLoadingUser(false);
-        return;
+      try {
+        const { user } = await getCurrentUser();
+        if (!mounted) return;
+        const currentEmail = user?.email ?? "";
+        setEmail(currentEmail);
+        setForgotEmail(currentEmail);
+      } catch (err) {
+        if (!mounted) return;
+        toast.error(err instanceof Error ? err.message : "Unable to load account");
+      } finally {
+        if (mounted) setLoadingUser(false);
       }
-
-      const currentEmail = data.user?.email ?? "";
-
-      setEmail(currentEmail);
-      setForgotEmail(currentEmail);
-      setLoadingUser(false);
     }
 
     loadUser();
-
     return () => {
       mounted = false;
     };
   }, []);
 
-  // Listen for Supabase password recovery event
-  useEffect(() => {
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") {
-        setRecoveryMode(true);
-      }
-
-      if (event === "USER_UPDATED") {
-        // Refresh current email after an update
-        supabase.auth.getUser().then(({ data }) => {
-          setEmail(data.user?.email ?? "");
-        });
-      }
-    });
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  // --------------------------------------------------
-  // CHANGE EMAIL
-  // --------------------------------------------------
-
-  async function handleChangeEmail(event: FormEvent<HTMLFormElement>) {
+  async function handleRequestEmailChange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     const trimmedEmail = newEmail.trim().toLowerCase();
-
     if (!trimmedEmail) {
       toast.error("Please enter a new email address.");
       return;
     }
-
     if (trimmedEmail === email.toLowerCase()) {
       toast.error("This is already your current email.");
       return;
     }
 
     setEmailLoading(true);
-
-    const { error } = await supabase.auth.updateUser({
-      email: trimmedEmail,
-    });
-
-    setEmailLoading(false);
-
-    if (error) {
-      toast.error(error.message);
-      return;
+    try {
+      await requestEmailChangeOtp({ data: { newEmail: trimmedEmail } });
+      setNewEmail(trimmedEmail);
+      setEmailStep("otp");
+      toast.success("Verification code sent to your new email address.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to request email change");
+    } finally {
+      setEmailLoading(false);
     }
-
-    setNewEmail("");
-
-    toast.success(
-      "Email change requested. Check your email for confirmation."
-    );
   }
 
-  // --------------------------------------------------
-  // CHANGE PASSWORD
-  // --------------------------------------------------
+  async function handleConfirmEmailChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setEmailLoading(true);
+    try {
+      const res = await confirmEmailChangeOtp({
+        data: { newEmail: newEmail.trim().toLowerCase(), code: emailOtp.trim() },
+      });
+      setEmail(res.email);
+      setForgotEmail(res.email);
+      const session = getStoredSession();
+      if (session) {
+        setStoredSession({
+          ...session,
+          user: { ...session.user, email: res.email },
+        });
+      }
+      setNewEmail("");
+      setEmailOtp("");
+      setEmailStep("input");
+      toast.success("Admin email updated successfully.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Invalid or expired code");
+    } finally {
+      setEmailLoading(false);
+    }
+  }
 
   async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (!currentPassword) {
-      toast.error("Enter your current password.");
-      return;
-    }
 
     if (!newPassword) {
       toast.error("Enter a new password.");
       return;
     }
-
     if (newPassword.length < 8) {
       toast.error("New password must be at least 8 characters.");
       return;
     }
-
     if (newPassword !== confirmPassword) {
       toast.error("New passwords do not match.");
       return;
     }
 
-    if (!email) {
-      toast.error("Could not determine your current email.");
-      return;
-    }
-
     setPasswordLoading(true);
-
-    // Re-authenticate before changing password
-    const { error: loginError } =
-      await supabase.auth.signInWithPassword({
-        email,
-        password: currentPassword,
+    try {
+      await changePassword({
+        data: {
+          currentPassword: currentPassword || undefined,
+          newPassword,
+        },
       });
-
-    if (loginError) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.success("Password changed successfully.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to change password");
+    } finally {
       setPasswordLoading(false);
-      toast.error("Current password is incorrect.");
-      return;
     }
-
-    const { error: updateError } = await supabase.auth.updateUser({
-      password: newPassword,
-    });
-
-    setPasswordLoading(false);
-
-    if (updateError) {
-      toast.error(updateError.message);
-      return;
-    }
-
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-
-    toast.success("Password changed successfully.");
   }
 
-  // --------------------------------------------------
-  // FORGOT PASSWORD
-  // --------------------------------------------------
-
-  async function handleForgotPassword(event: FormEvent<HTMLFormElement>) {
+  async function handleSendResetOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     const trimmedEmail = forgotEmail.trim().toLowerCase();
-
     if (!trimmedEmail) {
       toast.error("Enter your email address.");
       return;
     }
 
     setForgotLoading(true);
-
-    const redirectTo = `${window.location.origin}/admin/settings`;
-
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      trimmedEmail,
-      {
-        redirectTo,
-      }
-    );
-
-    setForgotLoading(false);
-
-    if (error) {
-      toast.error(error.message);
-      return;
+    try {
+      await requestPasswordResetOtp({ data: { email: trimmedEmail } });
+      setForgotEmail(trimmedEmail);
+      setResetStep("verify");
+      toast.success("Password reset code sent. Check your inbox.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to send reset code");
+    } finally {
+      setForgotLoading(false);
     }
-
-    toast.success(
-      "Password reset email sent. Check your inbox."
-    );
   }
 
-  // --------------------------------------------------
-  // RECOVERY PASSWORD
-  // --------------------------------------------------
-
-  async function handleRecoveryPassword(
-    event: FormEvent<HTMLFormElement>
-  ) {
+  async function handleConfirmResetPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (!recoveryPassword) {
-      toast.error("Enter your new password.");
-      return;
-    }
-
-    if (recoveryPassword.length < 8) {
+    if (resetNewPassword.length < 8) {
       toast.error("Password must be at least 8 characters.");
       return;
     }
-
-    if (recoveryPassword !== recoveryConfirmPassword) {
+    if (resetNewPassword !== resetConfirmPassword) {
       toast.error("Passwords do not match.");
       return;
     }
 
-    setRecoveryLoading(true);
-
-    const { error } = await supabase.auth.updateUser({
-      password: recoveryPassword,
-    });
-
-    setRecoveryLoading(false);
-
-    if (error) {
-      toast.error(error.message);
-      return;
+    setForgotLoading(true);
+    try {
+      await resetPasswordWithOtp({
+        data: {
+          email: forgotEmail.trim().toLowerCase(),
+          code: resetOtp.trim(),
+          newPassword: resetNewPassword,
+        },
+      });
+      setResetOtp("");
+      setResetNewPassword("");
+      setResetConfirmPassword("");
+      setResetStep("email");
+      toast.success("Your password has been reset successfully.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to reset password");
+    } finally {
+      setForgotLoading(false);
     }
-
-    setRecoveryPassword("");
-    setRecoveryConfirmPassword("");
-    setRecoveryMode(false);
-
-    toast.success("Your password has been reset successfully.");
   }
-
-  // --------------------------------------------------
-  // LOADING
-  // --------------------------------------------------
 
   if (loadingUser) {
     return (
       <div className="flex min-h-[300px] items-center justify-center">
-        <p className="text-sm text-muted-foreground">
-          Loading account...
-        </p>
+        <p className="text-sm text-muted-foreground">Loading account...</p>
       </div>
     );
   }
-
-  // --------------------------------------------------
-  // PASSWORD RECOVERY SCREEN
-  // --------------------------------------------------
-
-  if (recoveryMode) {
-    return (
-      <div className="mx-auto max-w-2xl">
-        <PageHeader
-          title="Reset Password"
-          description="Create a new password for your SRSJ admin account."
-        />
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <KeyRound className="h-5 w-5" />
-              Create New Password
-            </CardTitle>
-
-            <CardDescription>
-              Choose a strong password with at least 8 characters.
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent>
-            <form
-              onSubmit={handleRecoveryPassword}
-              className="space-y-5"
-            >
-              <div className="space-y-2">
-                <label
-                  htmlFor="recovery-password"
-                  className="text-sm font-medium"
-                >
-                  New password
-                </label>
-
-                <Input
-                  id="recovery-password"
-                  type="password"
-                  value={recoveryPassword}
-                  onChange={(e) =>
-                    setRecoveryPassword(e.target.value)
-                  }
-                  placeholder="Enter new password"
-                  autoComplete="new-password"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label
-                  htmlFor="recovery-confirm-password"
-                  className="text-sm font-medium"
-                >
-                  Confirm new password
-                </label>
-
-                <Input
-                  id="recovery-confirm-password"
-                  type="password"
-                  value={recoveryConfirmPassword}
-                  onChange={(e) =>
-                    setRecoveryConfirmPassword(e.target.value)
-                  }
-                  placeholder="Confirm new password"
-                  autoComplete="new-password"
-                />
-              </div>
-
-              <Button
-                type="submit"
-                disabled={recoveryLoading}
-                className="w-full"
-              >
-                {recoveryLoading
-                  ? "Updating password..."
-                  : "Set New Password"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // --------------------------------------------------
-  // NORMAL SETTINGS PAGE
-  // --------------------------------------------------
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -392,252 +232,256 @@ function AdminSettingsPage() {
       />
 
       <div className="grid gap-6">
-        {/* ACCOUNT INFORMATION */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5" />
               Account Information
             </CardTitle>
-
-            <CardDescription>
-              Your current administrator account.
-            </CardDescription>
+            <CardDescription>Your current administrator account.</CardDescription>
           </CardHeader>
-
           <CardContent>
             <div className="rounded-lg border bg-muted/30 p-4">
-              <p className="text-xs text-muted-foreground">
-                Current admin email
-              </p>
-
-              <p className="mt-1 font-medium">
-                {email || "No email found"}
-              </p>
+              <p className="text-xs text-muted-foreground">Current admin email</p>
+              <p className="mt-1 font-medium">{email || "No email found"}</p>
             </div>
           </CardContent>
         </Card>
 
-        {/* CHANGE EMAIL */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Mail className="h-5 w-5" />
               Change Email
             </CardTitle>
-
             <CardDescription>
-              Update the email address used to log into the admin
-              panel.
+              Update the email address used to log into the admin panel.
             </CardDescription>
           </CardHeader>
-
           <CardContent>
-            <form
-              onSubmit={handleChangeEmail}
-              className="space-y-5"
-            >
-              <div className="space-y-2">
-                <label
-                  htmlFor="current-email"
-                  className="text-sm font-medium"
-                >
-                  Current email
-                </label>
+            {emailStep === "input" ? (
+              <form onSubmit={handleRequestEmailChange} className="space-y-5">
+                <div className="space-y-2">
+                  <label htmlFor="current-email" className="text-sm font-medium">
+                    Current email
+                  </label>
+                  <Input id="current-email" value={email} disabled />
+                </div>
 
-                <Input
-                  id="current-email"
-                  value={email}
-                  disabled
-                />
-              </div>
+                <div className="space-y-2">
+                  <label htmlFor="new-email" className="text-sm font-medium">
+                    New email
+                  </label>
+                  <Input
+                    id="new-email"
+                    type="email"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder="new@email.com"
+                    autoComplete="email"
+                  />
+                </div>
 
-              <div className="space-y-2">
-                <label
-                  htmlFor="new-email"
-                  className="text-sm font-medium"
-                >
-                  New email
-                </label>
-
-                <Input
-                  id="new-email"
-                  type="email"
-                  value={newEmail}
-                  onChange={(e) =>
-                    setNewEmail(e.target.value)
-                  }
-                  placeholder="new@email.com"
-                  autoComplete="email"
-                />
-              </div>
-
-              <Button
-                type="submit"
-                disabled={emailLoading}
-              >
-                {emailLoading
-                  ? "Updating..."
-                  : "Change Email"}
-              </Button>
-            </form>
+                <Button type="submit" disabled={emailLoading}>
+                  {emailLoading ? "Sending code..." : "Send Verification Code"}
+                </Button>
+              </form>
+            ) : (
+              <form onSubmit={handleConfirmEmailChange} className="space-y-5">
+                <p className="text-sm text-muted-foreground">
+                  Enter the 6-digit code sent to <strong>{newEmail}</strong>.
+                </p>
+                <div className="space-y-2">
+                  <label htmlFor="email-otp" className="text-sm font-medium">
+                    Verification code
+                  </label>
+                  <Input
+                    id="email-otp"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={emailOtp}
+                    onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="123456"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Button type="submit" disabled={emailLoading || emailOtp.length !== 6}>
+                    {emailLoading ? "Verifying..." : "Confirm Email Change"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setEmailStep("input");
+                      setEmailOtp("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            )}
           </CardContent>
         </Card>
 
-        {/* CHANGE PASSWORD */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <KeyRound className="h-5 w-5" />
               Change Password
             </CardTitle>
-
             <CardDescription>
-              Enter your current password before creating a new one.
+              Set or update your admin password. Leave current password blank if you have only used OTP sign-in.
             </CardDescription>
           </CardHeader>
-
           <CardContent>
-            <form
-              onSubmit={handleChangePassword}
-              className="space-y-5"
-            >
+            <form onSubmit={handleChangePassword} className="space-y-5">
               <div className="space-y-2">
-                <label
-                  htmlFor="current-password"
-                  className="text-sm font-medium"
-                >
-                  Current password
+                <label htmlFor="current-password" className="text-sm font-medium">
+                  Current password (if set)
                 </label>
-
                 <Input
                   id="current-password"
                   type="password"
                   value={currentPassword}
-                  onChange={(e) =>
-                    setCurrentPassword(e.target.value)
-                  }
+                  onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="Current password"
                   autoComplete="current-password"
                 />
               </div>
 
               <div className="space-y-2">
-                <label
-                  htmlFor="new-password"
-                  className="text-sm font-medium"
-                >
+                <label htmlFor="new-password" className="text-sm font-medium">
                   New password
                 </label>
-
                 <Input
                   id="new-password"
                   type="password"
                   value={newPassword}
-                  onChange={(e) =>
-                    setNewPassword(e.target.value)
-                  }
+                  onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="New password"
                   autoComplete="new-password"
                 />
               </div>
 
               <div className="space-y-2">
-                <label
-                  htmlFor="confirm-password"
-                  className="text-sm font-medium"
-                >
+                <label htmlFor="confirm-password" className="text-sm font-medium">
                   Confirm new password
                 </label>
-
                 <Input
                   id="confirm-password"
                   type="password"
                   value={confirmPassword}
-                  onChange={(e) =>
-                    setConfirmPassword(e.target.value)
-                  }
+                  onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Confirm new password"
                   autoComplete="new-password"
                 />
               </div>
 
-              <Button
-                type="submit"
-                disabled={passwordLoading}
-              >
-                {passwordLoading
-                  ? "Changing password..."
-                  : "Change Password"}
+              <Button type="submit" disabled={passwordLoading}>
+                {passwordLoading ? "Changing password..." : "Change Password"}
               </Button>
             </form>
           </CardContent>
         </Card>
 
-        {/* FORGOT PASSWORD */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Mail className="h-5 w-5" />
-              Forgot Password
+              Reset Password via Email OTP
             </CardTitle>
-
             <CardDescription>
-              Send a password-reset link to your admin email.
+              Send a 6-digit password reset code to your admin email.
             </CardDescription>
           </CardHeader>
-
           <CardContent>
-            <form
-              onSubmit={handleForgotPassword}
-              className="space-y-5"
-            >
-              <div className="space-y-2">
-                <label
-                  htmlFor="forgot-email"
-                  className="text-sm font-medium"
-                >
-                  Admin email
-                </label>
-
-                <Input
-                  id="forgot-email"
-                  type="email"
-                  value={forgotEmail}
-                  onChange={(e) =>
-                    setForgotEmail(e.target.value)
-                  }
-                  placeholder="admin@email.com"
-                  autoComplete="email"
-                />
-              </div>
-
-              <Button
-                type="submit"
-                variant="outline"
-                disabled={forgotLoading}
-              >
-                {forgotLoading
-                  ? "Sending..."
-                  : "Send Reset Link"}
-              </Button>
-            </form>
+            {resetStep === "email" ? (
+              <form onSubmit={handleSendResetOtp} className="space-y-5">
+                <div className="space-y-2">
+                  <label htmlFor="forgot-email" className="text-sm font-medium">
+                    Admin email
+                  </label>
+                  <Input
+                    id="forgot-email"
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="admin@email.com"
+                    autoComplete="email"
+                  />
+                </div>
+                <Button type="submit" variant="outline" disabled={forgotLoading}>
+                  {forgotLoading ? "Sending..." : "Send Reset Code"}
+                </Button>
+              </form>
+            ) : (
+              <form onSubmit={handleConfirmResetPassword} className="space-y-5">
+                <div className="space-y-2">
+                  <label htmlFor="reset-otp" className="text-sm font-medium">
+                    6-digit reset code
+                  </label>
+                  <Input
+                    id="reset-otp"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={resetOtp}
+                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="123456"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="reset-new-password" className="text-sm font-medium">
+                    New password
+                  </label>
+                  <Input
+                    id="reset-new-password"
+                    type="password"
+                    value={resetNewPassword}
+                    onChange={(e) => setResetNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    autoComplete="new-password"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="reset-confirm-password" className="text-sm font-medium">
+                    Confirm new password
+                  </label>
+                  <Input
+                    id="reset-confirm-password"
+                    type="password"
+                    value={resetConfirmPassword}
+                    onChange={(e) => setResetConfirmPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    autoComplete="new-password"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Button type="submit" disabled={forgotLoading || resetOtp.length !== 6}>
+                    {forgotLoading ? "Resetting..." : "Reset Password"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setResetStep("email");
+                      setResetOtp("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            )}
           </CardContent>
         </Card>
 
-        {/* SECURITY NOTE */}
         <div className="flex gap-3 rounded-lg border border-border bg-muted/30 p-4">
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-green-600" />
-
           <div className="text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">
-              Security
-            </p>
-
+            <p className="font-medium text-foreground">Security</p>
             <p className="mt-1">
-              Your password is managed securely by Supabase
-              Authentication. It is never stored in this website's
-              database.
+              Passwords are stored only as salted scrypt hashes in your MySQL database, and sessions use SHA-256 hashed tokens.
             </p>
           </div>
         </div>

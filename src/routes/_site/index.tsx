@@ -16,6 +16,7 @@ import { ShowroomBlock } from "@/components/site/ShowroomBlock";
 import { OffersCarousel } from "@/components/site/OffersCarousel";
 import FAQ from "@/components/site/FAQ";
 import { OfferBenefits, GoldInvestmentPlan } from "@/components/site/OfferBenefits";
+import { AtelierShowcase } from "@/components/site/AtelierShowcase";
 import { Button } from "@/components/ui/button";
 import { PRICE_RANGES } from "@/lib/filters";
 import { DIAMOND_TYPE_CARDS, SITE_NAME } from "@/lib/site";
@@ -239,10 +240,16 @@ function HomePage() {
 
   return (
     <>
-      {vis("hero") && <HeroVideo hero={hero} />}
+      {vis("hero") && (
+        <HeroVideo
+          hero={hero}
+          rates={data?.rates ?? []}
+          contact={contact}
+        />
+      )}
 
       {data?.rates && (
-        <RateStrip rates={data.rates} />
+        <RateStrip rates={data.rates} contact={contact} />
       )}
 
       <OffersCarousel offers={data?.offers} />
@@ -495,7 +502,7 @@ function HomePage() {
             key={category.id}
             to="/jewellery"
             search={{
-              category: category.slug,
+              cat: category.slug,
             }}
             className={`group relative overflow-hidden bg-muted ${
               layout === "tall"
@@ -930,6 +937,9 @@ function HomePage() {
           </div>
         </section>
       )}
+
+      {/* Atelier Experience & Inline Enquiry */}
+      <AtelierShowcase contact={contact} />
 
       {/* Reviews */}
       {vis("reviews") &&

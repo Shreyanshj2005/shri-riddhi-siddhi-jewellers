@@ -5,7 +5,8 @@ import { LogOut, Package, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CustomerAuthPopup } from "@/components/customer/CustomerAuthPopup";
 import { getCustomerAccount } from "@/lib/customer.functions";
-import { supabase } from "@/integrations/supabase/client";
+import { getStoredSession, setStoredSession, subscribeAuth } from "@/lib/auth-session";
+import { signOutSession } from "@/lib/auth.functions";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_site/account")({
@@ -37,37 +38,19 @@ function AccountPage() {
   });
 
   useEffect(() => {
-    let mounted = true;
+    const session = getStoredSession();
+    setLoggedIn(Boolean(session));
+    if (!session) setShowLogin(true);
 
-    const check = async () => {
-      const { data } = await supabase.auth.getSession();
-      if (!mounted) return;
-
-      setLoggedIn(Boolean(data.session));
-      if (!data.session) setShowLogin(true);
-    };
-
-    void check();
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setLoggedIn(Boolean(session));
-      if (session) setShowLogin(false);
+    return subscribeAuth((next) => {
+      setLoggedIn(Boolean(next));
+      if (next) setShowLogin(false);
     });
-
-    return () => {
-      mounted = false;
-      listener.subscription.unsubscribe();
-    };
   }, []);
 
   const signOut = async () => {
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-
+    await signOutSession().catch(() => {});
+    setStoredSession(null);
     setLoggedIn(false);
     toast.success("You have been logged out.");
   };
@@ -196,7 +179,7 @@ function AccountPage() {
                           <p className="text-xs text-muted-foreground">Qty: {item.quantity}</p>
                         </div>
 
-                        <p className="text-sm font-medium">{money(item.subtotal)}</p>
+                        <p className="text-sm font-medium">{money(item.total_price ?? item.subtotal)}</p>
                       </div>
                     ))}
                   </div>

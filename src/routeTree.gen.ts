@@ -39,6 +39,7 @@ import { Route as AdminappAdminHeroRouteImport } from './routes/_adminapp/admin.
 import { Route as AdminappAdminOffersRouteImport } from './routes/_adminapp/admin.offers'
 import { Route as AdminappAdminOrdersRouteImport } from './routes/_adminapp/admin.orders'
 import { Route as AdminappAdminProductsRouteImport } from './routes/_adminapp/admin.products'
+import { Route as AdminappAdminRatesRouteImport } from './routes/_adminapp/admin.rates'
 import { Route as AdminappAdminSettingsRouteImport } from './routes/_adminapp/admin.settings'
 import { Route as SiteCollectionSlugRouteImport } from './routes/_site/collection.$slug'
 import { Route as SiteProductsSlugRouteImport } from './routes/_site/products.$slug'
@@ -192,6 +193,11 @@ const AdminappAdminProductsRoute = AdminappAdminProductsRouteImport.update({
   path: '/admin/products',
   getParentRoute: () => AdminappRoute,
 } as any)
+const AdminappAdminRatesRoute = AdminappAdminRatesRouteImport.update({
+  id: '/admin/rates',
+  path: '/admin/rates',
+  getParentRoute: () => AdminappRoute,
+} as any)
 const AdminappAdminSettingsRoute = AdminappAdminSettingsRouteImport.update({
   id: '/admin/settings',
   path: '/admin/settings',
@@ -241,6 +247,7 @@ export interface FileRoutesByFullPath {
   '/admin/offers': typeof AdminappAdminOffersRoute
   '/admin/orders': typeof AdminappAdminOrdersRoute
   '/admin/products': typeof AdminappAdminProductsRoute
+  '/admin/rates': typeof AdminappAdminRatesRoute
   '/admin/settings': typeof AdminappAdminSettingsRoute
   '/collection/$slug': typeof SiteCollectionSlugRoute
   '/products/$slug': typeof SiteProductsSlugRoute
@@ -275,6 +282,7 @@ export interface FileRoutesByTo {
   '/admin/offers': typeof AdminappAdminOffersRoute
   '/admin/orders': typeof AdminappAdminOrdersRoute
   '/admin/products': typeof AdminappAdminProductsRoute
+  '/admin/rates': typeof AdminappAdminRatesRoute
   '/admin/settings': typeof AdminappAdminSettingsRoute
   '/collection/$slug': typeof SiteCollectionSlugRoute
   '/products/$slug': typeof SiteProductsSlugRoute
@@ -312,6 +320,7 @@ export interface FileRoutesById {
   '/_adminapp/admin/offers': typeof AdminappAdminOffersRoute
   '/_adminapp/admin/orders': typeof AdminappAdminOrdersRoute
   '/_adminapp/admin/products': typeof AdminappAdminProductsRoute
+  '/_adminapp/admin/rates': typeof AdminappAdminRatesRoute
   '/_adminapp/admin/settings': typeof AdminappAdminSettingsRoute
   '/_site/collection/$slug': typeof SiteCollectionSlugRoute
   '/_site/products/$slug': typeof SiteProductsSlugRoute
@@ -348,6 +357,7 @@ export interface FileRouteTypes {
     | '/admin/offers'
     | '/admin/orders'
     | '/admin/products'
+    | '/admin/rates'
     | '/admin/settings'
     | '/collection/$slug'
     | '/products/$slug'
@@ -382,6 +392,7 @@ export interface FileRouteTypes {
     | '/admin/offers'
     | '/admin/orders'
     | '/admin/products'
+    | '/admin/rates'
     | '/admin/settings'
     | '/collection/$slug'
     | '/products/$slug'
@@ -418,6 +429,7 @@ export interface FileRouteTypes {
     | '/_adminapp/admin/offers'
     | '/_adminapp/admin/orders'
     | '/_adminapp/admin/products'
+    | '/_adminapp/admin/rates'
     | '/_adminapp/admin/settings'
     | '/_site/collection/$slug'
     | '/_site/products/$slug'
@@ -644,6 +656,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminappAdminProductsRouteImport
       parentRoute: typeof AdminappRoute
     }
+    '/_adminapp/admin/rates': {
+      id: '/_adminapp/admin/rates'
+      path: '/admin/rates'
+      fullPath: '/admin/rates'
+      preLoaderRoute: typeof AdminappAdminRatesRouteImport
+      parentRoute: typeof AdminappRoute
+    }
     '/_adminapp/admin/settings': {
       id: '/_adminapp/admin/settings'
       path: '/admin/settings'
@@ -736,6 +755,7 @@ interface AdminappRouteChildren {
   AdminappAdminOffersRoute: typeof AdminappAdminOffersRoute
   AdminappAdminOrdersRoute: typeof AdminappAdminOrdersRoute
   AdminappAdminProductsRoute: typeof AdminappAdminProductsRoute
+  AdminappAdminRatesRoute: typeof AdminappAdminRatesRoute
   AdminappAdminSettingsRoute: typeof AdminappAdminSettingsRoute
   AdminappAdminIndexRoute: typeof AdminappAdminIndexRoute
 }
@@ -747,6 +767,7 @@ const AdminappRouteChildren: AdminappRouteChildren = {
   AdminappAdminOffersRoute: AdminappAdminOffersRoute,
   AdminappAdminOrdersRoute: AdminappAdminOrdersRoute,
   AdminappAdminProductsRoute: AdminappAdminProductsRoute,
+  AdminappAdminRatesRoute: AdminappAdminRatesRoute,
   AdminappAdminSettingsRoute: AdminappAdminSettingsRoute,
   AdminappAdminIndexRoute: AdminappAdminIndexRoute,
 }

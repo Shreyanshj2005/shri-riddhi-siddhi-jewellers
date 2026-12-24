@@ -1,7 +1,8 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { getStoredSession, setStoredSession } from "@/lib/auth-session";
+import { signOutSession } from "@/lib/auth.functions";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -17,6 +18,7 @@ import {
   Settings,
   ShoppingCart,
   Users,
+  IndianRupee,
 } from "lucide-react";
 
 const NAV = [
@@ -49,6 +51,12 @@ const NAV = [
     exact: true,
   },
 
+  {
+    to: "/admin/rates",
+    label: "Live Rates",
+    icon: IndianRupee,
+    exact: true,
+  },
   {
     to: "/admin/offers",
     label: "Offers & Promotions",
@@ -88,7 +96,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     await queryClient.cancelQueries();
     queryClient.clear();
 
-    await supabase.auth.signOut();
+    await signOutSession().catch(() => {});
+    setStoredSession(null);
 
     navigate({
       to: "/admin/login",

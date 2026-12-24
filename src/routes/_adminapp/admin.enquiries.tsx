@@ -241,12 +241,14 @@ function EnquiriesPage() {
                   </div>
 
                   <div className="flex shrink-0 flex-wrap gap-2 lg:w-44 lg:flex-col">
-                    {[
-                      ["new", "New"],
-                      ["contacted", "Contacted"],
-                      ["converted", "Converted"],
-                      ["closed", "Closed"],
-                    ].map(([value, label]) => (
+                    {(
+                      [
+                        ["new", "New"],
+                        ["contacted", "Contacted"],
+                        ["converted", "Converted"],
+                        ["closed", "Closed"],
+                      ] as const
+                    ).map(([value, label]) => (
                       <Button
                         key={value}
                         type="button"

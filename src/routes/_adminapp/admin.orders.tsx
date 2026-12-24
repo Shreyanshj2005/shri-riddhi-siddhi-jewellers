@@ -43,7 +43,7 @@ type AdminOrder = {
   customer_phone: string | null;
 
   // IMPORTANT:
-  // Supabase orders table stores these as separate columns.
+  // MySQL orders table stores these as separate columns.
   shipping_address: string | null;
   shipping_city: string | null;
   shipping_state: string | null;
